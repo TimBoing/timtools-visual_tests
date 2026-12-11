@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "base64"
 require "fileutils"
 
 module Timtools
@@ -21,22 +22,19 @@ module Timtools
         figma_export(name) if %w[json both].include?(format)
       end
 
-      # full: true (defaut) etire la fenetre a toute la page scrollable ; full: false garde
+      # full: true (defaut) capture toute la page scrollable ; full: false garde
       # le viewport (pour une modale, un toast, tout ce qui est ancre a l'ecran).
       def save_png(name, full: true)
         width, height = VisualTests.viewport
-        if full
-          page_height = page.evaluate_script(
-            "Math.max(document.body.scrollHeight, document.documentElement.scrollHeight)"
-          ).to_i
-          visual_resize_window(width, [page_height, height].max)
-        else
-          visual_resize_window(width, height)
-        end
+        visual_resize_window(width, height)
 
         path = VisualTests.screenshots_dir.join("#{name}.png")
         FileUtils.mkdir_p(path.dirname)
-        page.save_screenshot(path.to_s)
+        if full
+          visual_save_full_page(path)
+        else
+          page.save_screenshot(path.to_s)
+        end
         puts "📸 #{visual_relative(path)}"
         path
       end
@@ -109,6 +107,24 @@ module Timtools
           ;window.__htmlToFigma = (typeof htmlToFigma === "function") ? htmlToFigma : (htmlToFigma && htmlToFigma.htmlToFigma);
         JS
         page.execute_script(File.read(VisualTests.asset("figma_capture.js")))
+      end
+
+      # Capture CDP au-dela du viewport. Etirer la fenetre ratait le bas de page (la hauteur de
+      # fenetre inclut le cadre du navigateur) et restait sans effet sous emulation mobile, qui
+      # fige la hauteur du viewport.
+      def visual_save_full_page(path)
+        content = page.driver.browser.execute_cdp("Page.getLayoutMetrics")["cssContentSize"]
+        # Une page qui defile dans un conteneur interne echappe a cssContentSize, pas au scrollHeight.
+        scroll_height = page.evaluate_script(
+          "Math.max(document.body.scrollHeight, document.documentElement.scrollHeight)"
+        ).to_i
+        shot = page.driver.browser.execute_cdp(
+          "Page.captureScreenshot",
+          format: "png",
+          captureBeyondViewport: true,
+          clip: { x: 0, y: 0, width: content["width"], height: [content["height"], scroll_height].max, scale: 1 }
+        )
+        File.binwrite(path, Base64.decode64(shot["data"]))
       end
 
       def visual_resize_window(width, height)
