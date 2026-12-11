@@ -61,6 +61,12 @@ module Timtools
         configuration.root.join("figma", variant_dir)
       end
 
+      # A part des captures, pour qu'un outil qui parcourt screenshots/<variante>/**/*.png
+      # (bin/captures de Nomadsister) ne prenne pas les tranches pour des ecrans.
+      def slices_dir
+        configuration.root.join("screenshots", "slices", variant_dir)
+      end
+
       # Un seul horodatage par run, appose a chaque JSON Figma. Le plugin nomme chaque frame
       # d'apres son fichier : le stamp traverse donc jusqu'au canvas, et un lot fraichement
       # importe se distingue d'un ancien au premier coup d'oeil.

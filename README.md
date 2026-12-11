@@ -148,6 +148,19 @@ captures de référence ne sont jamais écrasées par un run mobile ou desktop d
 | `freeze_animations!` | Fige animations et transitions. Nécessaire pour capturer ce qui s'efface tout seul |
 | `mobile?` | Vrai sur un viewport autre que celui de référence du projet |
 
+### Les tranches, pour un modèle
+
+Une capture pleine page plus haute qu'un écran est aussi découpée en tranches de la
+hauteur du viewport, dans `screenshots/slices/<variante>/<nom>/01.png`, `02.png`… Un modèle
+reçoit une image trop haute réduite à environ 1 500 px sur son grand côté : une page de
+5 000 px y devient illisible, une tranche arrive en taille réelle.
+
+- Les tranches se chevauchent de 100 px, et la dernière colle au bas de page : aucune ligne
+  n'est coupée sans être entière dans une autre tranche.
+- Elles vivent hors du dossier des captures, pour qu'un outil qui parcourt
+  `screenshots/<variante>/**/*.png` ne les prenne pas pour des écrans.
+- Une page qui tient dans un écran n'a pas de tranches : la capture se lit telle quelle.
+
 Les noms acceptent des sous-chemins (`"devise/flashes/01_invalid"`) : l'arborescence des
 captures peut ainsi refléter celle des vues.
 
