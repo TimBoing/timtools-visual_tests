@@ -10,6 +10,8 @@ module Timtools
     # Capybara + Selenium (`page`, `page.driver.browser`) : c'est le driver du projet qui est
     # utilise, la gem n'en declare aucun.
     module Capture
+      SLICE_OVERLAP = 100 # px repris d'une tranche a la suivante
+
       # Capture l'etat courant sous `name`. SCREENSHOT_FORMAT choisit la ou les sorties :
       #   "png" (defaut) | "json" (Figma seul) | "both".
       #
@@ -31,7 +33,7 @@ module Timtools
         path = VisualTests.screenshots_dir.join("#{name}.png")
         FileUtils.mkdir_p(path.dirname)
         if full
-          visual_save_full_page(path)
+          visual_save_full_page(path, name)
         else
           page.save_screenshot(path.to_s)
         end
@@ -112,19 +114,44 @@ module Timtools
       # Capture CDP au-dela du viewport. Etirer la fenetre ratait le bas de page (la hauteur de
       # fenetre inclut le cadre du navigateur) et restait sans effet sous emulation mobile, qui
       # fige la hauteur du viewport.
-      def visual_save_full_page(path)
+      def visual_save_full_page(path, name)
         content = page.driver.browser.execute_cdp("Page.getLayoutMetrics")["cssContentSize"]
         # Une page qui defile dans un conteneur interne echappe a cssContentSize, pas au scrollHeight.
         scroll_height = page.evaluate_script(
           "Math.max(document.body.scrollHeight, document.documentElement.scrollHeight)"
         ).to_i
+        width  = content["width"]
+        height = [content["height"], scroll_height].max
+        File.binwrite(path, visual_capture_area(0, width, height))
+        visual_save_slices(name, width, height)
+      end
+
+      # Tranches de la hauteur du viewport, pour une lecture par un modele : une image trop haute
+      # lui arrive reduite (~1 500 px sur le grand cote) et son texte devient illisible.
+      # Elles se chevauchent pour qu'aucune ligne ne soit coupee sans etre entiere ailleurs.
+      # screenshots/slices/<variante>/<nom>/01.png, 02.png… ; rien si la page tient dans un ecran.
+      def visual_save_slices(name, width, height)
+        dir = VisualTests.slices_dir.join(name)
+        FileUtils.rm_rf(dir)
+        slice_height = VisualTests.viewport[1]
+        return if height <= slice_height
+
+        last_top = height - slice_height
+        tops = (0...last_top).step(slice_height - SLICE_OVERLAP).to_a << last_top # la derniere colle au bas de page
+        FileUtils.mkdir_p(dir)
+        tops.each_with_index do |top, index|
+          File.binwrite(dir.join(format("%02d.png", index + 1)), visual_capture_area(top, width, slice_height))
+        end
+      end
+
+      def visual_capture_area(top, width, height)
         shot = page.driver.browser.execute_cdp(
           "Page.captureScreenshot",
           format: "png",
           captureBeyondViewport: true,
-          clip: { x: 0, y: 0, width: content["width"], height: [content["height"], scroll_height].max, scale: 1 }
+          clip: { x: 0, y: top, width: width, height: height, scale: 1 }
         )
-        File.binwrite(path, Base64.decode64(shot["data"]))
+        Base64.decode64(shot["data"])
       end
 
       def visual_resize_window(width, height)
